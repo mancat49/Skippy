@@ -22,30 +22,9 @@ $('menu').innerHTML = icon('menu');
 
 const colors = { lilas:['Lilas','#e8dbfa'], menthe:['Menthe','#d5eddf'], peche:['Pêche','#fae2cf'],
   ciel:['Ciel','#dbeaf8'], rose:['Rose','#f7dce7'], citron:['Citron','#f7edc4'] };
-const initial = {
-  labels:[
-    { id:'travail', name:'Travail', color:'lilas' }, { id:'perso', name:'Personnel', color:'menthe' },
-    { id:'idees', name:'Idées', color:'peche' }, { id:'courses', name:'Courses', color:'ciel' },
-  ],
-  notes:[
-    { id:'n1', title:'Priorités de la semaine', body:'Finaliser la présentation.\nBloquer un créneau pour préparer la réunion.', labels:['travail'], pinned:true },
-    { id:'n2', title:'Liste de courses', tasks:[{text:'Pain au levain',done:false},{text:'Citrons',done:false},{text:'Café',done:true}], labels:['courses'], pinned:true },
-    { id:'n3', title:'Un week-end à Lyon', body:'Passer aux Halles, flâner dans les pentes et réserver une table pour samedi soir.', labels:['perso'] },
-    { id:'n4', title:'Idées pour le balcon', body:'Des aromates près de la cuisine, deux pots de lavande et une guirlande solaire.', labels:['idees'] },
-    { id:'n5', title:'À lire', tasks:[{text:'Les Années — Annie Ernaux',done:false},{text:'L’Usage du monde — Nicolas Bouvier',done:false}], labels:['perso'] },
-    { id:'n6', title:'Retour sur la réunion', body:'Envoyer le compte rendu et ajouter les prochaines échéances au calendrier.', labels:['travail'] },
-    { id:'n7', title:'Dîner de dimanche', body:'Tarte aux légumes, salade verte et poires au chocolat.', labels:['courses','perso'] },
-    { id:'n8', title:'Petites envies', body:'Essayer la poterie, imprimer quelques photos et visiter la librairie du quartier.', labels:['idees'] },
-  ],
-  theme:'auto',
-};
 const key = 'margot-notes-v1';
-let state;
-try { state = JSON.parse(localStorage.getItem(key)) || initial; } catch { state = initial; }
-for (const note of state.notes) {
-  if (note.status === 'archive') note.status = 'notes';
-  if (note.previousStatus === 'archive') note.previousStatus = 'notes';
-}
+const emptyNotebook = () => ({notes:[], labels:[], theme:'auto'});
+let state = emptyNotebook();
 let view = 'notes';
 let draft, editedLabel, timer;
 const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2);
@@ -70,8 +49,7 @@ function announce(message) {
   timer = setTimeout(() => { $('status').textContent = ''; }, 2500);
 }
 function save(message) {
-  try { localStorage.setItem(key, JSON.stringify(state)); }
-  catch { announce('Le navigateur n’a pas pu enregistrer les changements.'); return; }
+  window.skippySync?.save(state);
   if (message) announce(message);
   return true;
 }
@@ -481,19 +459,6 @@ document.addEventListener('keydown',event => {
 });
 function render() { renderNav(); renderBoard(); }
 
-const githubDialog = $('github-dialog');
-const backupPath = '/contents/skippy-notes.json';
-const backupRepoKey = key + '-github-repo';
-let backingUp = false;
-
-$('github').onclick = () => {
-  $('github-repo').value = localStorage.getItem(backupRepoKey) || '';
-  $('github-status').textContent = '';
-  githubDialog.showModal();
-};
-githubDialog.addEventListener('close', () => { $('github-token').value = ''; });
-githubDialog.addEventListener('cancel', event => { if (backingUp) event.preventDefault(); });
-
 function isBackup(value) {
   return value?.version === 1 && Array.isArray(value.labels) && Array.isArray(value.notes)
     && value.labels.every(label => typeof label?.id === 'string' && typeof label.name === 'string'
@@ -506,93 +471,78 @@ function isBackup(value) {
       && (note.content === undefined || (Array.isArray(note.content)
         && note.content.every(part => typeof part === 'string' || (typeof part?.image === 'string' && rasterImage.test(part.image))))));
 }
-function encodeBackup(snapshot) {
-  const bytes = new TextEncoder().encode(JSON.stringify(snapshot));
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 16384) {
-    binary += String.fromCharCode(...bytes.subarray(offset,offset + 16384));
+function unpackNotebook(value) {
+  if (!isBackup(value)) throw new Error('Le carnet Skippy est invalide.');
+  for (const note of value.notes) {
+    if (note.status === 'archive') note.status = 'notes';
+    if (note.previousStatus === 'archive') note.previousStatus = 'notes';
   }
-  return btoa(binary);
+  return value;
 }
-function decodeBackup(content) {
-  const bytes = Uint8Array.from(atob(content),ch => ch.charCodeAt(0));
-  return JSON.parse(new TextDecoder().decode(bytes));
-}
-$('github-form').onsubmit = async event => {
-  event.preventDefault();
-  if (backingUp) return;
-  const status = $('github-status');
-  const repo = $('github-repo').value.trim().toLowerCase();
-  const token = $('github-token').value.trim();
-  const action = event.submitter?.value;
-  if (!/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(repo) || !token.startsWith('github_pat_')) {
-    status.textContent = 'Saisissez le dépôt sous la forme compte/nom et un jeton GitHub à accès limité.';
-    return;
-  }
-  if (!['upload','download'].includes(action)) return;
-  if (action === 'download' && !confirm('Remplacer les notes et libellés de ce navigateur par la sauvegarde GitHub ?')) return;
-  const controls = [...$('github-form').querySelectorAll('button,input')];
-  const shaKey = key + '-github-sha-' + repo;
-  backingUp = true;
-  controls.forEach(control => { control.disabled = true; });
-  status.textContent = 'Connexion à GitHub…';
-  async function github(path, options = {}) {
-    const response = await fetch('https://api.github.com/repos/' + repo + path,{
-      method:options.method || 'GET',
-      headers:{Accept:'application/vnd.github+json',Authorization:'Bearer ' + token,'Content-Type':'application/json'},
-      body:options.payload && JSON.stringify(options.payload),
-      redirect:'error',
-      signal:AbortSignal.timeout(30000),
-    });
-    if (response.status === 404 && options.allowMissing) return null;
-    if (response.status === 409 || response.status === 422) {
-      throw new Error('GitHub a refusé la mise à jour. Vérifiez que le dépôt contient un README et téléchargez la dernière sauvegarde si elle existe.');
-    }
-    if (!response.ok) throw new Error('GitHub a refusé l’accès (' + response.status + '). Vérifiez le dépôt et les autorisations du jeton.');
-    return response.json();
-  }
-  try {
-    const repository = await github('');
-    if (repository.visibility !== 'private' || repository.has_pages) {
-      throw new Error('Choisissez un dépôt privé sans GitHub Pages pour stocker vos notes.');
-    }
-    const remote = await github(backupPath,{allowMissing:true});
-    if (action === 'upload') {
-      const lastSha = localStorage.getItem(shaKey);
-      if (remote && remote.sha !== lastSha) {
-        throw new Error('Une autre sauvegarde existe sur GitHub. Téléchargez-la avant de publier une nouvelle version.');
+
+window.skippyNotebook = {
+  decode: text => unpackNotebook(JSON.parse(text)),
+  legacy() {
+    try {
+      const previous = JSON.parse(localStorage.getItem(key));
+      return previous && unpackNotebook({...previous, version:1});
+    } catch { return null; }
+  },
+  empty: emptyNotebook,
+  clearLegacy(expected) {
+    const current = this.legacy();
+    if (JSON.stringify(current) !== expected) return false;
+    localStorage.removeItem(key);
+    return true;
+  },
+  merge(previous) {
+    const labels = [...state.labels];
+    const labelIds = new Map();
+    for (const label of previous.labels) {
+      let match = labels.find(item => item.name === label.name && item.color === label.color);
+      if (!match) {
+        match = {...label, id: labels.some(item => item.id === label.id) ? uid() : label.id};
+        labels.push(match);
       }
-      if (!remote && lastSha) throw new Error('La sauvegarde a disparu de GitHub. Vérifiez le dépôt avant de continuer.');
-      const content = encodeBackup({version:1,notes:state.notes,labels:state.labels});
-      const result = await github(backupPath,{method:'PUT',payload:{
-        message:'Sauvegarde Skippy',content,...(remote ? {sha:remote.sha} : {}),
-      }});
-      localStorage.setItem(shaKey,result.content.sha);
-      status.textContent = 'Notes et libellés sauvegardés sur GitHub.';
-    } else {
-      if (!remote) throw new Error('Ce dépôt ne contient pas encore de sauvegarde Skippy.');
-      if (remote.type !== 'file' || typeof remote.sha !== 'string') throw new Error('La sauvegarde GitHub est introuvable.');
-      const blob = await github('/git/blobs/' + encodeURIComponent(remote.sha));
-      const backup = decodeBackup(blob.content);
-      if (!isBackup(backup)) throw new Error('Ce fichier ne contient pas une sauvegarde Skippy valide.');
-      const restored = {...state,notes:backup.notes,labels:backup.labels};
-      localStorage.setItem(key,JSON.stringify(restored));
-      state = restored;
-      navigate('notes');
-      localStorage.setItem(shaKey,remote.sha);
-      status.textContent = 'Notes et libellés téléchargés.';
+      labelIds.set(label.id, match.id);
     }
-    localStorage.setItem(backupRepoKey,repo);
-  } catch (error) {
-    status.textContent = error.name === 'QuotaExceededError'
-      ? 'Le navigateur manque de place pour enregistrer la sauvegarde.'
-      : error.message;
-  } finally {
-    backingUp = false;
-    controls.forEach(control => { control.disabled = false; });
-  }
+    const notes = [...state.notes];
+    const sameNote = (left, right) => {
+      const fields = new Set([...Object.keys(left), ...Object.keys(right)]);
+      fields.delete('id');
+      return [...fields].every(field => JSON.stringify(left[field]) === JSON.stringify(right[field]));
+    };
+    for (const previousNote of previous.notes) {
+      const note = {...previousNote, labels: previousNote.labels.map(id => labelIds.get(id)).filter(Boolean)};
+      if (notes.some(item => sameNote(item, note))) continue;
+      if (notes.some(item => item.id === note.id)) note.id = uid();
+      notes.push(note);
+    }
+    this.replace({...state, labels, notes});
+    save();
+  },
+  replace(next) {
+    state = next;
+    applyTheme();
+    render();
+  },
+  lock() {
+    document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+    draft = editedLabel = undefined;
+    $('note-form').reset();
+    $('note-body').replaceChildren();
+    $('check-editor').replaceChildren();
+    $('assign').replaceChildren();
+    $('label-rows').replaceChildren();
+    $('label-form').reset();
+    $('search').value = '';
+    $('status').textContent = '';
+    state = emptyNotebook();
+    navigate('notes');
+    applyTheme();
+  },
 };
 
+$('sync').onclick = () => $('sync-dialog').showModal();
 applyTheme();
 render();
-

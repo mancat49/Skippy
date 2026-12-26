@@ -24,3 +24,6 @@ dialog{background:var(--sidebar);color:var(--text);border:1px solid var(--line);
 #github-status{min-height:1.45em}
 @media(min-width:641px) and (max-width:850px){header{grid-template-columns:200px minmax(0,1fr) auto}}
 @media(max-width:640px){header{grid-template-columns:auto minmax(0,1fr) auto}.header-actions{gap:0}.header-actions .icon{width:32px}}
+.account-gate{max-width:34rem;margin:12vh auto;padding:1.5rem}
+.account-gate button{margin-top:.75rem}
+#sync-dialog .modal-actions{flex-wrap:wrap}
