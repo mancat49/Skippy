@@ -9,7 +9,7 @@
 <header>
   <div class="brand"><button id="menu" class="icon" aria-label="Afficher le menu" aria-controls="sidebar" aria-expanded="false"></button><span class="mark" data-icon="notebook"></span><strong>Skippy<span>.</span></strong></div>
   <label class="search"><span data-icon="search"></span><input id="search" type="search" aria-label="Rechercher dans les notes" placeholder="Rechercher dans les notes"><kbd>/</kbd></label>
-  <button id="theme" class="icon" aria-label="Changer le thème" title="Changer le thème" data-icon="sun"></button>
+  <div class="header-actions"><button id="github" class="icon" aria-label="Sauvegarde GitHub" title="Sauvegarde GitHub" data-icon="cloud"></button><button id="theme" class="icon" aria-label="Changer le thème" title="Changer le thème" data-icon="sun"></button></div>
 </header>
 <div class="shell">
 <aside id="sidebar"><nav id="nav" aria-label="Carnet"></nav><footer class="local" role="contentinfo"><span data-icon="device"></span><span>Stockage sur cet appareil</span></footer></aside>
@@ -37,5 +37,15 @@
   <div class="modal-actions"><button type="submit" class="primary" id="label-submit">Ajouter</button></div>
 </form></dialog>
 <dialog id="confirm-dialog"><form method="dialog"><h2>Supprimer définitivement la note ?</h2><div class="modal-actions"><button value="cancel" class="quiet" autofocus>Annuler</button><button value="delete" class="primary">Supprimer</button></div></form></dialog>
+<dialog id="github-dialog" aria-labelledby="github-heading"><form id="github-form" autocomplete="off">
+  <div class="modal-head"><h2 id="github-heading">Sauvegarde GitHub</h2><button type="button" class="icon" data-close="github-dialog" aria-label="Fermer" data-icon="close"></button></div>
+  <p>Créez un dépôt GitHub privé avec un README, puis un jeton limité à ce dépôt avec l’autorisation <strong>Contents · Read and write</strong>.</p>
+  <p><a href="https://github.com/new" target="_blank" rel="noopener noreferrer">Créer un dépôt</a> · <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Créer un jeton</a></p>
+  <label>Dépôt privé<input id="github-repo" placeholder="mancat49/Skippy-notes" required></label>
+  <label>Jeton GitHub<input type="password" id="github-token" autocomplete="off" required></label>
+  <p>Téléchargez la sauvegarde sur l’autre appareil pour y retrouver vos notes. Cette opération remplace les notes ouvertes sur cet appareil.</p>
+  <p id="github-status" role="status" aria-live="polite"></p>
+  <div class="modal-actions"><button type="submit" class="quiet" value="download">Télécharger</button><button type="submit" class="primary" value="upload">Sauvegarder</button></div>
+</form></dialog>
 <div id="status" role="status"></div>
 </body></html>

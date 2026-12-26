@@ -10,6 +10,7 @@ const paths = {
   trash:'<path d="M4 6h16m-14 0 1 14h10l1-14M9 6V3h6v3m-5 4v6m4-6v6"/>',
   tag:'<path d="M3 4v7l9 9 8-8-9-8H3Z"/><circle cx="7.5" cy="8" r="1"/>',
   device:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  cloud:'<path d="M7 18a4 4 0 1 1 .6-8A5 5 0 0 1 17 9a4.5 4.5 0 1 1 1 9H7Z"/><path d="M12 16v-6m-2 2 2-2 2 2"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>',
   pin:'<path d="m10 3 8 8-3 1-3 5-5-5-1-1 5-3-1-5Zm0 12-6 6"/>',
   edit:'<path d="m4 20 4-1L20 7l-4-4L4 15v5Zm10-15 4 4"/>',
@@ -479,6 +480,119 @@ document.addEventListener('keydown',event => {
   if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setMenu(false);
 });
 function render() { renderNav(); renderBoard(); }
+
+const githubDialog = $('github-dialog');
+const backupPath = '/contents/skippy-notes.json';
+const backupRepoKey = key + '-github-repo';
+let backingUp = false;
+
+$('github').onclick = () => {
+  $('github-repo').value = localStorage.getItem(backupRepoKey) || '';
+  $('github-status').textContent = '';
+  githubDialog.showModal();
+};
+githubDialog.addEventListener('close', () => { $('github-token').value = ''; });
+githubDialog.addEventListener('cancel', event => { if (backingUp) event.preventDefault(); });
+
+function isBackup(value) {
+  return value?.version === 1 && Array.isArray(value.labels) && Array.isArray(value.notes)
+    && value.labels.every(label => typeof label?.id === 'string' && typeof label.name === 'string'
+      && Object.hasOwn(colors,label.color))
+    && value.notes.every(note => typeof note?.id === 'string' && typeof note.title === 'string'
+      && (note.body === undefined || typeof note.body === 'string')
+      && Array.isArray(note.labels) && note.labels.every(id => typeof id === 'string')
+      && (note.tasks === undefined || (Array.isArray(note.tasks)
+        && note.tasks.every(task => typeof task?.text === 'string' && typeof task.done === 'boolean')))
+      && (note.content === undefined || (Array.isArray(note.content)
+        && note.content.every(part => typeof part === 'string' || (typeof part?.image === 'string' && rasterImage.test(part.image))))));
+}
+function encodeBackup(snapshot) {
+  const bytes = new TextEncoder().encode(JSON.stringify(snapshot));
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 16384) {
+    binary += String.fromCharCode(...bytes.subarray(offset,offset + 16384));
+  }
+  return btoa(binary);
+}
+function decodeBackup(content) {
+  const bytes = Uint8Array.from(atob(content),ch => ch.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+$('github-form').onsubmit = async event => {
+  event.preventDefault();
+  if (backingUp) return;
+  const status = $('github-status');
+  const repo = $('github-repo').value.trim().toLowerCase();
+  const token = $('github-token').value.trim();
+  const action = event.submitter?.value;
+  if (!/^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(repo) || !token.startsWith('github_pat_')) {
+    status.textContent = 'Saisissez le dépôt sous la forme compte/nom et un jeton GitHub à accès limité.';
+    return;
+  }
+  if (!['upload','download'].includes(action)) return;
+  if (action === 'download' && !confirm('Remplacer les notes et libellés de ce navigateur par la sauvegarde GitHub ?')) return;
+  const controls = [...$('github-form').querySelectorAll('button,input')];
+  const shaKey = key + '-github-sha-' + repo;
+  backingUp = true;
+  controls.forEach(control => { control.disabled = true; });
+  status.textContent = 'Connexion à GitHub…';
+  async function github(path, options = {}) {
+    const response = await fetch('https://api.github.com/repos/' + repo + path,{
+      method:options.method || 'GET',
+      headers:{Accept:'application/vnd.github+json',Authorization:'Bearer ' + token,'Content-Type':'application/json'},
+      body:options.payload && JSON.stringify(options.payload),
+      redirect:'error',
+      signal:AbortSignal.timeout(30000),
+    });
+    if (response.status === 404 && options.allowMissing) return null;
+    if (response.status === 409 || response.status === 422) {
+      throw new Error('GitHub a refusé la mise à jour. Vérifiez que le dépôt contient un README et téléchargez la dernière sauvegarde si elle existe.');
+    }
+    if (!response.ok) throw new Error('GitHub a refusé l’accès (' + response.status + '). Vérifiez le dépôt et les autorisations du jeton.');
+    return response.json();
+  }
+  try {
+    const repository = await github('');
+    if (repository.visibility !== 'private' || repository.has_pages) {
+      throw new Error('Choisissez un dépôt privé sans GitHub Pages pour stocker vos notes.');
+    }
+    const remote = await github(backupPath,{allowMissing:true});
+    if (action === 'upload') {
+      const lastSha = localStorage.getItem(shaKey);
+      if (remote && remote.sha !== lastSha) {
+        throw new Error('Une autre sauvegarde existe sur GitHub. Téléchargez-la avant de publier une nouvelle version.');
+      }
+      if (!remote && lastSha) throw new Error('La sauvegarde a disparu de GitHub. Vérifiez le dépôt avant de continuer.');
+      const content = encodeBackup({version:1,notes:state.notes,labels:state.labels});
+      const result = await github(backupPath,{method:'PUT',payload:{
+        message:'Sauvegarde Skippy',content,...(remote ? {sha:remote.sha} : {}),
+      }});
+      localStorage.setItem(shaKey,result.content.sha);
+      status.textContent = 'Notes et libellés sauvegardés sur GitHub.';
+    } else {
+      if (!remote) throw new Error('Ce dépôt ne contient pas encore de sauvegarde Skippy.');
+      if (remote.type !== 'file' || typeof remote.sha !== 'string') throw new Error('La sauvegarde GitHub est introuvable.');
+      const blob = await github('/git/blobs/' + encodeURIComponent(remote.sha));
+      const backup = decodeBackup(blob.content);
+      if (!isBackup(backup)) throw new Error('Ce fichier ne contient pas une sauvegarde Skippy valide.');
+      const restored = {...state,notes:backup.notes,labels:backup.labels};
+      localStorage.setItem(key,JSON.stringify(restored));
+      state = restored;
+      navigate('notes');
+      localStorage.setItem(shaKey,remote.sha);
+      status.textContent = 'Notes et libellés téléchargés.';
+    }
+    localStorage.setItem(backupRepoKey,repo);
+  } catch (error) {
+    status.textContent = error.name === 'QuotaExceededError'
+      ? 'Le navigateur manque de place pour enregistrer la sauvegarde.'
+      : error.message;
+  } finally {
+    backingUp = false;
+    controls.forEach(control => { control.disabled = false; });
+  }
+};
+
 applyTheme();
 render();
 
