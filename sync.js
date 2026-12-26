@@ -31,7 +31,7 @@ async function start() {
   ]);
   const firebase = app.initializeApp(firebaseConfig);
   const auth = authSdk.initializeAuth(firebase, {
-    persistence: authSdk.browserSessionPersistence,
+    persistence: authSdk.browserLocalPersistence,
     popupRedirectResolver: authSdk.browserPopupRedirectResolver,
   });
   const provider = new authSdk.GoogleAuthProvider();
