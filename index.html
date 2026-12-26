@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr" data-theme="sombre">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light"><title>Skippy — Carnet de notes</title>
+<link rel="stylesheet" href="style.css"><script defer src="notes.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><button id="menu" class="icon" aria-label="Afficher le menu" aria-controls="sidebar" aria-expanded="false"></button><span class="mark" data-icon="notebook"></span><strong>Skippy<span>.</span></strong></div>
+  <label class="search"><span data-icon="search"></span><input id="search" type="search" aria-label="Rechercher dans les notes" placeholder="Rechercher dans les notes"><kbd>/</kbd></label>
+  <button id="theme" class="icon" aria-label="Changer le thème" title="Changer le thème" data-icon="sun"></button>
+</header>
+<div class="shell">
+<aside id="sidebar"><nav id="nav" aria-label="Carnet"></nav><footer class="local" role="contentinfo"><span data-icon="device"></span><span>Stockage sur cet appareil</span></footer></aside>
+<main>
+  <div class="intro"><div><h1 id="heading">Mes notes</h1><p id="count"></p></div><button id="new" class="primary"><span data-icon="plus"></span> Nouvelle note</button></div>
+  <div id="board"></div>
+</main>
+</div>
+<dialog id="editor"><form id="note-form">
+  <div class="modal-head"><h2 id="editor-title">Nouvelle note</h2><button type="button" class="icon" data-close="editor" aria-label="Fermer" data-icon="close"></button></div>
+  <label>Titre<input id="note-title" maxlength="160" placeholder="Sans titre"></label>
+  <div id="body-label" class="body-field"><span id="body-caption">Note</span><div id="note-body" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="body-caption" aria-describedby="paste-help"></div><small id="paste-help">Ctrl+V pour coller une image dans la note.</small></div>
+  <div id="check-editor" hidden></div>
+  <button id="list-mode" type="button" class="quiet"></button>
+  <label>Libellés</label><div id="assign" class="chips"></div>
+  <p id="note-error" role="alert"></p>
+  <div class="modal-actions"><button type="button" class="quiet" data-close="editor">Annuler</button><button type="submit" class="primary">Enregistrer</button></div>
+</form></dialog>
+<dialog id="label-dialog"><form id="label-form">
+  <div class="modal-head"><h2>Gérer les libellés</h2><button type="button" class="icon" data-close="label-dialog" aria-label="Fermer" data-icon="close"></button></div>
+  <div id="label-rows"></div>
+  <label>Nom du libellé<input id="label-name" maxlength="32" required></label>
+  <label>Couleur<select id="label-color"></select></label>
+  <p id="label-error" role="alert"></p>
+  <div class="modal-actions"><button type="submit" class="primary" id="label-submit">Ajouter</button></div>
+</form></dialog>
+<dialog id="confirm-dialog"><form method="dialog"><h2>Supprimer définitivement la note ?</h2><div class="modal-actions"><button value="cancel" class="quiet" autofocus>Annuler</button><button value="delete" class="primary">Supprimer</button></div></form></dialog>
+<div id="status" role="status"></div>
+</body></html>
