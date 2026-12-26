@@ -11,6 +11,7 @@ const paths = {
   tag:'<path d="M3 4v7l9 9 8-8-9-8H3Z"/><circle cx="7.5" cy="8" r="1"/>',
   device:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
   cloud:'<path d="M7 18a4 4 0 1 1 .6-8A5 5 0 0 1 17 9a4.5 4.5 0 1 1 1 9H7Z"/><path d="M12 16v-6m-2 2 2-2 2 2"/>',
+  grip:'<path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" stroke-width="3.4"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>',
   pin:'<path d="m10 3 8 8-3 1-3 5-5-5-1-1 5-3-1-5Zm0 12-6 6"/>',
   edit:'<path d="m4 20 4-1L20 7l-4-4L4 15v5Zm10-15 4 4"/>',
@@ -21,7 +22,9 @@ document.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon
 $('menu').innerHTML = icon('menu');
 
 const colors = { lilas:['Lilas','#e8dbfa'], menthe:['Menthe','#d5eddf'], peche:['Pêche','#fae2cf'],
-  ciel:['Ciel','#dbeaf8'], rose:['Rose','#f7dce7'], citron:['Citron','#f7edc4'] };
+  ciel:['Ciel','#dbeaf8'], rose:['Rose','#f7dce7'], citron:['Citron','#f7edc4'],
+  framboise:['Framboise','#ff8eb2'], mandarine:['Mandarine','#ffae69'],
+  turquoise:['Turquoise','#59dcce'], bleu:['Bleu électrique','#8ab7ff'] };
 const key = 'margot-notes-v1';
 const emptyNotebook = () => ({notes:[], labels:[], theme:'auto'});
 let state = emptyNotebook();
@@ -168,16 +171,20 @@ function renderCard(note) {
   card.append(heading);
   if (note.tasks) {
     const list = element('div','tasks');
-    note.tasks.forEach(task => {
-      const row = element('label','task');
-      const check = element('input');
-      check.type = 'checkbox';
-      check.checked = task.done;
-      check.disabled = view === 'trash';
-      check.onchange = () => { task.done = check.checked; save(); };
-      row.append(check,element('span','',task.text));
-      list.append(row);
-    });
+    function renderTasks(focusTask) {
+      const wasOpen = list.querySelector('details')?.open ?? true;
+      renderTaskGroups(list,note.tasks,task => {
+        const row = element('label','task');
+        const check = taskCheckbox(task,() => {
+          save();
+          renderTasks(task);
+        });
+        check.disabled = view === 'trash';
+        row.append(check,element('span','',task.text));
+        return row;
+      },null,wasOpen,focusTask);
+    }
+    renderTasks();
     card.append(list);
   } else if (note.body || note.content?.length) {
     const preview = element('p','preview');
@@ -317,38 +324,133 @@ function renderAssignedLabels() {
   manage.onclick = openLabels;
   $('assign').append(manage);
 }
-function renderTaskEditor() {
+function taskCheckbox(task,onToggle) {
+  const check = element('input');
+  check.type = 'checkbox';
+  check.checked = task.done;
+  check.setAttribute('aria-label',(task.done ? 'Rétablir : ' : 'Terminer : ') + (task.text || 'Élément sans texte'));
+  check.onchange = () => {
+    task.done = check.checked;
+    onToggle();
+  };
+  return check;
+}
+
+function renderTaskGroups(container,tasks,makeRow,add,completedOpen,focusTask,focusControl = 'input[type=checkbox]') {
+  const active = element('div','task-group');
+  const completed = element('div','task-group');
+  let focusRow;
+  for (const task of tasks) {
+    const row = makeRow(task);
+    (task.done ? completed : active).append(row);
+    if (task === focusTask) focusRow = row;
+  }
+  container.replaceChildren(active);
+  if (add) container.append(add);
+  if (completed.childElementCount) {
+    const count = completed.childElementCount;
+    const details = element('details','task-completed');
+    details.open = completedOpen || Boolean(focusTask?.done);
+    const summary = element('summary','',count + (count === 1 ? ' élément terminé' : ' éléments terminés'));
+    details.append(summary,completed);
+    container.append(details);
+  }
+  focusRow?.querySelector(focusControl)?.focus();
+}
+
+function taskHandle(task,row,rows) {
+  const handle = iconButton('grip','Déplacer cet élément (flèches haut et bas)',() => {});
+  handle.classList.add('task-handle');
+  function move(target) {
+    if (!target || target === task || target.done !== task.done) return;
+    const from = draft.tasks.indexOf(task);
+    const to = draft.tasks.indexOf(target);
+    draft.tasks.splice(from,1);
+    draft.tasks.splice(to,0,task);
+    renderTaskEditor(task,'.task-handle');
+  }
+
+  handle.onkeydown = event => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const group = draft.tasks.filter(item => item.done === task.done);
+    const step = event.key === 'ArrowUp' ? -1 : 1;
+    move(group[group.indexOf(task) + step]);
+  };
+
+  let pointer, dropRow;
+  function clearDrop() {
+    dropRow?.classList.remove('task-drop');
+    dropRow = undefined;
+    row.classList.remove('task-dragging');
+  }
+  handle.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    pointer = event.pointerId;
+    handle.setPointerCapture(pointer);
+    row.classList.add('task-dragging');
+  };
+  handle.onpointermove = event => {
+    if (pointer !== event.pointerId) return;
+    const targetRow = document.elementFromPoint(event.clientX,event.clientY)?.closest('.check-row');
+    const target = rows.get(targetRow);
+    dropRow?.classList.remove('task-drop');
+    dropRow = target && target !== task && target.done === task.done ? targetRow : undefined;
+    dropRow?.classList.add('task-drop');
+  };
+  handle.onpointerup = event => {
+    if (pointer !== event.pointerId) return;
+    const target = rows.get(dropRow);
+    pointer = undefined;
+    clearDrop();
+    move(target);
+  };
+  handle.onlostpointercapture = () => {
+    pointer = undefined;
+    clearDrop();
+  };
+  return handle;
+}
+
+function renderTaskEditor(focusTask,focusControl) {
   $('body-label').hidden = Boolean(draft.tasks);
   $('check-editor').hidden = !draft.tasks;
   $('list-mode').textContent = draft.tasks ? 'Convertir en texte' : 'Convertir en liste à cocher';
   if (!draft.tasks) return;
   const container = $('check-editor');
-  container.replaceChildren(...draft.tasks.map((task,index) => {
+  const completedOpen = container.querySelector('details')?.open ?? true;
+  const rows = new Map();
+  const add = element('button','quiet','+ Ajouter un élément');
+  add.type = 'button';
+  add.onclick = () => {
+    const task = {text:'',done:false};
+    draft.tasks.push(task);
+    renderTaskEditor(task,'input[type=text]');
+  };
+  renderTaskGroups(container,draft.tasks,task => {
     const row = element('div','check-row');
-    const check = element('input');
-    check.type = 'checkbox';
-    check.checked = task.done;
-    check.setAttribute('aria-label','Élément terminé');
-    check.onchange = () => { task.done = check.checked; };
+    rows.set(row,task);
+    const check = taskCheckbox(task,() => renderTaskEditor(task));
     const field = element('input');
     field.type = 'text';
     field.value = task.text;
-    field.setAttribute('aria-label','Élément '+(index+1));
-    field.oninput = () => { task.text = field.value; };
-    row.append(check,field,iconButton('close','Retirer cet élément',() => {
-      draft.tasks.splice(index,1);
-      renderTaskEditor();
-    }));
+    field.setAttribute('aria-label','Texte de l’élément');
+    field.oninput = () => {
+      task.text = field.value;
+      check.setAttribute('aria-label',(task.done ? 'Rétablir : ' : 'Terminer : ') + (task.text || 'Élément sans texte'));
+    };
+    const remove = iconButton('close','Supprimer cet élément',() => {
+      const group = draft.tasks.filter(item => item.done === task.done);
+      const index = group.indexOf(task);
+      draft.tasks.splice(draft.tasks.indexOf(task),1);
+      const next = group[index + 1] || group[index - 1];
+      renderTaskEditor(next,'.task-remove');
+      if (!next) container.querySelector('.quiet').focus();
+    });
+    remove.classList.add('task-remove');
+    row.append(taskHandle(task,row,rows),check,field,remove);
     return row;
-  }));
-  const add = element('button','quiet','Ajouter un élément');
-  add.type = 'button';
-  add.onclick = () => {
-    draft.tasks.push({text:'',done:false});
-    renderTaskEditor();
-    [...container.querySelectorAll('input[type=text]')].at(-1).focus();
-  };
-  container.append(add);
+  },add,completedOpen,focusTask,focusControl);
 }
 $('list-mode').onclick = () => {
   if ($('note-body').querySelector('img, [data-pending]')) {
