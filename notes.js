@@ -23,8 +23,8 @@ $('menu').innerHTML = icon('menu');
 
 const colors = { lilas:['Lilas','#e8dbfa'], menthe:['Menthe','#d5eddf'], peche:['Pêche','#fae2cf'],
   ciel:['Ciel','#dbeaf8'], rose:['Rose','#f7dce7'], citron:['Citron','#f7edc4'],
-  framboise:['Framboise','#ff8eb2'], mandarine:['Mandarine','#ffae69'],
-  turquoise:['Turquoise','#59dcce'], bleu:['Bleu électrique','#8ab7ff'] };
+  framboise:['Framboise','#ffaec9'], mandarine:['Mandarine','#ffc48f'],
+  turquoise:['Turquoise','#83e7dc'], bleu:['Bleu électrique','#abcaff'] };
 const key = 'margot-notes-v1';
 const emptyNotebook = () => ({notes:[], labels:[], theme:'auto'});
 let state = emptyNotebook();
